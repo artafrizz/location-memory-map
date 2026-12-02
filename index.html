@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Location Tracker & Memory Map</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        #map { height: 400px; width: 100%; }
+        .filter-normal { filter: none; }
+        .filter-sepia { filter: sepia(0.8); }
+        .filter-grayscale { filter: grayscale(100%); }
+        .filter-vintage { filter: sepia(0.5) contrast(120%) brightness(90%); }
+        .filter-bright { filter: brightness(130%) saturate(120%); }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col justify-between">
+
+    <!-- AUTH SCREEN -->
+    <div id="auth-screen" class="fixed inset-0 bg-slate-900/80 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-md w-full p-8 shadow-2xl">
+            <h2 id="auth-title" class="text-2xl font-bold text-slate-800 mb-2">Welcome to Memory Map 📍</h2>
+            <p id="auth-subtitle" class="text-sm text-slate-500 mb-6">Create an account to start tracking places and memories.</p>
+            
+            <form id="auth-form" onsubmit="handleAuth(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1 uppercase">Username</label>
+                    <input type="text" id="auth-username" required class="w-full px-4 py-2 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" placeholder="e.g. alex_travels">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1 uppercase">Password</label>
+                    <input type="password" id="auth-password" required class="w-full px-4 py-2 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" placeholder="••••••••">
+                </div>
+                <div id="avatar-field">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1 uppercase">Profile Picture URL</label>
+                    <input type="url" id="auth-avatar" class="w-full px-4 py-2 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none" placeholder="https://example.com/photo.jpg">
+                </div>
+
+                <button type="submit" id="auth-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2.5 rounded-xl shadow transition">Sign Up</button>
+            </form>
+
+            <div class="mt-4 text-center">
+                <button type="button" onclick="toggleAuthMode()" id="auth-toggle-btn" class="text-sm text-indigo-600 hover:underline font-medium">Already have an account? Log in</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN APP WRAPPER -->
+    <div id="main-app" class="max-w-5xl mx-auto p-4 md:p-6 w-full hidden">
+        <!-- Header -->
+        <header class="bg-indigo-600 text-white p-6 rounded-2xl shadow-lg mb-6 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-4">
+                <img id="header-avatar" src="" alt="Profile" class="w-14 h-14 rounded-full object-cover border-2 border-white shadow">
+                <div>
+                    <h1 class="text-2xl font-bold flex items-center gap-2">
+                        <span id="header-username">User</span>'s Memory Map
+                    </h1>
+                    <p class="text-indigo-200 text-xs mt-1">Track places, snap photos, and connect with friends!</p>
+                </div>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+                <!-- Search My Places -->
+                <input type="text" id="search-address" placeholder="Search my places..." 
+                    class="px-3 py-2 rounded-lg text-slate-800 text-sm w-full md:w-40 focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                
+                <!-- Search Friend Profile -->
+                <div class="flex gap-1 w-full md:w-auto">
+                    <input type="text" id="search-friend-input" placeholder="Friend's username..." 
+                        class="px-3 py-2 rounded-lg text-slate-800 text-sm w-full md:w-36 focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                    <button onclick="searchFriendProfile()" class="bg-indigo-700 hover:bg-indigo-800 px-3 py-2 rounded-lg text-sm font-medium transition shrink-0">🔍</button>
+                </div>
+
+                <button onclick="openSettings()" class="bg-indigo-700 hover:bg-indigo-800 px-3 py-2 rounded-lg font-medium text-sm transition shrink-0">⚙️</button>
+            </div>
+        </header>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Map Column -->
+            <div class="md:col-span-2 bg-white p-4 rounded-2xl shadow-md border border-slate-100">
+                <h2 class="text-lg font-semibold mb-2 text-slate-700">Interactive Map</h2>
+                <p class="text-xs text-slate-500 mb-3">Click anywhere on the map to add a new memory location.</p>
+                <div id="map" class="rounded-xl shadow-inner"></div>
+            </div>
+
+            <!-- Sidebar: Location Details & Camera -->
+            <div class="bg-white p-4 rounded-2xl shadow-md border border-slate-100 flex flex-col justify-between">
+                <div>
+                    <h2 id="panel-title" class="text-lg font-semibold mb-2 text-slate-700">Memory Details</h2>
+                    <div id="location-details" class="text-sm text-slate-600 space-y-3">
+                        <p class="italic text-slate-400">Click a pin on the map or add a location to view and capture memories here.</p>
+                    </div>
+                </div>
+
+                <div id="action-buttons" class="mt-6 hidden">
+                    <button onclick="openCameraModal()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2 px-4 rounded-xl font-medium shadow transition">
+                        📸 Open In-App Camera
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Memories Gallery Section -->
+        <section class="mt-8 bg-white p-6 rounded-2xl shadow-md border border-slate-100">
+            <h2 class="text-xl font-bold mb-4 text-slate-700">My Saved Memories & Photos</h2>
+            <div id="memories-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                <p class="text-slate-400 text-sm col-span-full">No locations saved yet. Click on the map to start!</p>
+            </div>
+        </section>
+    </div>
+
+    <!-- SETTINGS MODAL -->
+    <div id="settings-modal" class="fixed inset-0 bg-black/70 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 relative shadow-2xl">
+            <h3 class="text-lg font-bold mb-4">Edit Profile Settings</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1 uppercase">Change Username</label>
+                    <input type="text" id="settings-username" class="w-full px-4 py-2 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1 uppercase">Change Profile Picture URL</label>
+                    <input type="url" id="settings-avatar" class="w-full px-4 py-2 border rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+            </div>
+            <div class="flex justify-between items-center mt-6">
+                <button onclick="logout()" class="text-red-600 hover:underline text-sm font-medium">Log Out</button>
+                <div class="flex gap-2">
+                    <button onclick="closeSettings()" class="px-4 py-2 bg-slate-200 text-slate-700 rounded-xl font-medium">Cancel</button>
+                    <button onclick="saveSettings()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium shadow">Save Changes</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- FRIEND PROFILE & CHAT MODAL -->
+    <div id="friend-modal" class="fixed inset-0 bg-black/70 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 relative shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center gap-4 mb-4">
+                <img id="friend-modal-avatar" src="" class="w-16 h-16 rounded-full object-cover border-2 border-indigo-600 shadow">
+                <div>
+                    <h3 id="friend-modal-username" class="text-xl font-bold text-slate-800"></h3>
+                    <p class="text-xs text-slate-500">Public Memory Profile</p>
+                </div>
+            </div>
+
+            <h4 class="font-semibold text-sm text-slate-700 mb-2">Their Visited Places:</h4>
+            <div id="friend-modal-locations" class="space-y-2 mb-6 max-h-40 overflow-y-auto">
+                <!-- Populated dynamically -->
+            </div>
+
+            <!-- Chat Section -->
+            <div class="pt-4 border-t">
+                <h4 class="font-semibold text-sm text-slate-700 mb-2">Direct Message</h4>
+                <div id="chat-messages" class="h-36 overflow-y-auto bg-slate-50 border rounded-xl p-3 mb-3 space-y-2 text-xs">
+                    <!-- Messages appear here -->
+                </div>
+                <div class="flex gap-2">
+                    <input type="text" id="chat-input" placeholder="Type a message..." class="flex-1 px-3 py-2 border rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-300 text-xs">
+                    <button onclick="sendChatMessage()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs font-medium">Send</button>
+                </div>
+            </div>
+
+            <div class="mt-6 text-right">
+                <button onclick="closeFriendModal()" class="px-4 py-2 bg-slate-200 text-slate-700 rounded-xl font-medium text-sm">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CAMERA MODAL -->
+    <div id="camera-modal" class="fixed inset-0 bg-black/70 hidden flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 relative shadow-2xl">
+            <h3 class="text-lg font-bold mb-2">Snap a Memory Photo</h3>
+            <div class="relative bg-black rounded-xl overflow-hidden aspect-video mb-4 flex items-center justify-center">
+                <video id="camera-preview" autoplay playsinline class="w-full h-full object-cover filter-normal"></video>
+                <canvas id="snapshot-canvas" class="hidden"></canvas>
+            </div>
+
+            <!-- Filter Controls -->
+            <div class="flex justify-center gap-2 mb-4">
+                <button onclick="setFilter('filter-normal')" class="px-3 py-1 bg-slate-200 rounded-lg text-xs font-semibold hover:bg-slate-300">Normal</button>
+                <button onclick="setFilter('filter-sepia')" class="px-3 py-1 bg-amber-200 rounded-lg text-xs font-semibold hover:bg-amber-300">Sepia</button>
+                <button onclick="setFilter('filter-grayscale')" class="px-3 py-1 bg-zinc-300 rounded-lg text-xs font-semibold hover:bg-zinc-400">B&W</button>
+                <button onclick="setFilter('filter-vintage')" class="px-3 py-1 bg-orange-200 rounded-lg text-xs font-semibold hover:bg-orange-300">Vintage</button>
+                <button onclick="setFilter('filter-bright')" class="px-3 py-1 bg-yellow-200 rounded-lg text-xs font-semibold hover:bg-yellow-300">Bright</button>
+            </div>
+
+            <div class="flex justify-end gap-3">
+                <button onclick="closeCameraModal()" class="px-4 py-2 bg-slate-200 text-slate-700 rounded-xl font-medium">Cancel</button>
+                <button onclick="capturePhoto()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium shadow">Capture Photo</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isLoginMode = false;
+        let currentUser = JSON.parse(localStorage.getItem('memory_current_user')) || null;
+        let map, selectedLatLon = null, activeLocationId = null;
+        let activeChatFriend = null;
+        let currentFilter = 'filter-normal';
+        let mediaStream = null;
+
+        function checkAuth() {
+            if (currentUser) {
+                document.getElementById('auth-screen').classList.add('hidden');
+                document.getElementById('main-app').classList.remove('hidden');
+                document.getElementById('header-username').innerText = currentUser.username;
+                document.getElementById('header-avatar').src = currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+                initMap();
+            } else {
+                document.getElementById('auth-screen').classList.remove('hidden');
+                document.getElementById('main-app').classList.add('hidden');
+            }
+        }
+
+        function toggleAuthMode() {
+            isLoginMode = !isLoginMode;
+            document.getElementById('auth-title').innerText = isLoginMode ? 'Welcome Back 📍' : 'Welcome to Memory Map 📍';
+            document.getElementById('auth-subtitle').innerText = isLoginMode ? 'Log in to access your saved places.' : 'Create an account to start tracking places and memories.';
+            document.getElementById('auth-btn').innerText = isLoginMode ? 'Log In' : 'Sign Up';
+            document.getElementById('avatar-field').style.display = isLoginMode ? 'none' : 'block';
+            document.getElementById('auth-toggle-btn').innerText = isLoginMode ? "Don't have an account? Sign up" : 'Already have an account? Log in';
+        }
+
+        function handleAuth(e) {
+            e.preventDefault();
+            const username = document.getElementById('auth-username').value.trim();
+            const password = document.getElementById('auth-password').value.trim();
+            const avatar = document.getElementById('auth-avatar').value.trim() || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+
+            let allUsers = JSON.parse(localStorage.getItem('memory_all_users')) || [];
+
+            if (!isLoginMode) {
+                if (allUsers.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+                    alert("Username already taken!");
+                    return;
+                }
+                currentUser = { username, password, avatar, locations: [] };
+                allUsers.push(currentUser);
+            } else {
+                let found = allUsers.find(u => u.username.toLowerCase() === username.toLowerCase() && u.password === password);
+                if (found) {
+                    currentUser = found;
+                } else {
+                    currentUser = { username, password, avatar, locations: [] };
+                    allUsers.push(currentUser);
+                }
+            }
+
+            localStorage.setItem('memory_current_user', JSON.stringify(currentUser));
+            localStorage.setItem('memory_all_users', JSON.stringify(allUsers));
+            checkAuth();
+        }
+
+        function logout() {
+            localStorage.removeItem('memory_current_user');
+            currentUser = null;
+            closeSettings();
+            checkAuth();
+        }
+
+        function openSettings() {
+            document.getElementById('settings-username').value = currentUser.username;
+            document.getElementById('settings-avatar').value = currentUser.avatar;
+            document.getElementById('settings-modal').classList.remove('hidden');
+        }
+
+        function closeSettings() {
+            document.getElementById('settings-modal').classList.add('hidden');
+        }
+
+        function saveSettings() {
+            const newUsername = document.getElementById('settings-username').value.trim();
+            const newAvatar = document.getElementById('settings-avatar').value.trim();
+            
+            currentUser.username = newUsername;
+            currentUser.avatar = newAvatar;
+            
+            let allUsers = JSON.parse(localStorage.getItem('memory_all_users')) || [];
+            allUsers = allUsers.map(u => u.username === currentUser.username ? currentUser : u);
+            
+            localStorage.setItem('memory_current_user', JSON.stringify(currentUser));
+            localStorage.setItem('memory_all_users', JSON.stringify(allUsers));
+
+            document.getElementById('header-username').innerText = currentUser.username;
+            document.getElementById('header-avatar').src = currentUser.avatar;
+            closeSettings();
+        }
+
+        function initMap() {
+            if (map) {
+                map.invalidateSize();
+                return;
+            }
+            map = L.map('map').setView([49.1659, -123.9401], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+
+            map.on('click', function(e) {
+                selectedLatLon = e.latlng;
+                const title = prompt("Enter a title or address for this place:", "My Favorite Spot");
+                if (!title) return;
+
+                if (!currentUser.locations) currentUser.locations = [];
+                const newLoc = {
+                    id: Date.now().toString(),
+                    title: title,
+                    lat: selectedLatLon.lat,
+                    lng: selectedLatLon.lng,
+                    visits: 1,
+                    lastVisited: new Date().toLocaleDateString(),
+                    photos: []
+                };
+
+                currentUser.locations.push(newLoc);
+                saveUserData();
+                selectLocation(newLoc.id);
+            });
+
+            renderLocations();
+        }
+
+        function saveUserData() {
+            localStorage.setItem('memory_current_user', JSON.stringify(currentUser));
+            let allUsers = JSON.parse(localStorage.getItem('memory_all_users')) || [];
+            allUsers = allUsers.map(u => u.username === currentUser.username ? currentUser : u);
+            localStorage.setItem('memory_all_users', JSON.stringify(allUsers));
+            renderLocations();
+        }
+
+        function renderLocations() {
+            const grid = document.getElementById('memories-grid');
+            const locs = currentUser.locations || [];
+            if (locs.length === 0) {
+                grid.innerHTML = '<p class="text-slate-400 text-sm col-span-full">No locations saved yet. Click on the map to start!</p>';
+                return;
+            }
+
+            grid.innerHTML = locs.map(loc => `
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 shadow-sm cursor-pointer hover:border-indigo-500 transition" onclick="selectLocation('${loc.id}')">
+                    <h3 class="font-bold text-slate-700">${loc.title}</h3>
+                    <p class="text-xs text-slate-500 mt-1">Visits: ${loc.visits} | Last: ${loc.lastVisited}</p>
+                    <p class="text-xs text-indigo-600 mt-2 font-medium">${loc.photos.length} photos saved</p>
+                </div>
+            `).join('');
+        }
+
+        function selectLocation(id) {
+            activeLocationId = id;
+            const loc = (currentUser.locations || []).find(l => l.id === id);
+            if (!loc) return;
+
+            document.getElementById('panel-title').innerText = loc.title;
+            document.getElementById('action-buttons').classList.remove('hidden');
+            
+            const detailsHtml = `
+                <p><strong>Visits:</strong> ${loc.visits} time(s)</p>
+                <p><strong>Last Visited:</strong> ${loc.lastVisited}</p>
+                <div class="mt-3">
+                    <h4 class="font-semibold text-xs text-slate-500 mb-1">Photos (${loc.photos.length}/20+)</h4>
+                    <div class="grid grid-cols-4 gap-2 max-h-32 overflow-y-auto">
+                        ${loc.photos.map(p => `<img src="${p}" class="w-full h-12 object-cover rounded-lg border">`).join('')}
+                    </div>
+                </div>
+            `;
+            document.getElementById('location-details').innerHTML = detailsHtml;
+        }
+
+        async function openCameraModal() {
+            document.getElementById('camera-modal').classList.remove('hidden');
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                document.getElementById('camera-preview').srcObject = mediaStream;
+            } catch (err) {
+                alert("Could not access camera. Please check permissions.");
+                closeCameraModal();
+            }
+        }
+
+        function closeCameraModal() {
+            document.getElementById('camera-modal').classList.add('hidden');
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+            }
+        }
+
+        function setFilter(filterClass) {
+            currentFilter = filterClass;
+            const video = document.getElementById('camera-preview');
+            video.className = `w-full h-full object-cover ${filterClass}`;
+        }
+
+        function capturePhoto() {
+            if (!activeLocationId) return;
+            const video = document.getElementById('camera-preview');
+            const canvas = document.getElementById('snapshot-canvas');
+            canvas.width = video.videoWidth || 640;
+            canvas.height = video.videoHeight || 480;
+            const ctx = canvas.getContext('2d');
+
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/png');
+
+            const loc = (currentUser.locations || []).find(l => l.id === activeLocationId);
+            if (loc) {
+                loc.photos.push(dataUrl);
+                saveUserData();
+                selectLocation(activeLocationId);
+            }
+
+            closeCameraModal();
+        }
+
+        function searchFriendProfile() {
+            const query = document.getElementById('search-friend-input').value.trim().toLowerCase();
+            if (!query) return;
+
+            let allUsers = JSON.parse(localStorage.getItem('memory_all_users')) || [];
+            const friend = allUsers.find(u => u.username.toLowerCase() === query);
+
+            if (!friend) {
+                alert("User not found!");
+                return;
+            }
+
+            if (friend.username === currentUser.username) {
+                alert("This is your own profile!");
+                return;
+            }
+
+            activeChatFriend = friend.username;
+            document.getElementById('friend-modal-username').innerText = friend.username;
+            document.getElementById('friend-modal-avatar').src = friend.avatar || 'https://via.placeholder.com/150';
+            
+            const locContainer = document.getElementById('friend-modal-locations');
+            const friendLocs = friend.locations || [];
+            if (friendLocs.length === 0) {
+                locContainer.innerHTML = '<p class="text-xs text-slate-400 italic">No locations shared by this user yet.</p>';
+            } else {
+                locContainer.innerHTML = friendLocs.map(loc => `
+                    <div class="p-3 bg-slate-50 border rounded-xl">
+                        <p class="font-bold text-slate-800 text-sm">${loc.title}</p>
+                        <p class="text-xs text-slate-500">Visits: ${loc.visits} | Photos: ${loc.photos.length}</p>
+                    </div>
+                `).join('');
+            }
+
+            renderChatMessages();
+            document.getElementById('friend-modal').classList.remove('hidden');
+        }
+
+        function closeFriendModal() {
+            document.getElementById('friend-modal').classList.add('hidden');
+            activeChatFriend = null;
+        }
+
+        function renderChatMessages() {
+            if (!activeChatFriend) return;
+            let messages = JSON.parse(localStorage.getItem('memory_messages')) || [];
+            const conversation = messages.filter(m => 
+                (m.sender === currentUser.username && m.recipient === activeChatFriend) ||
+                (m.sender === activeChatFriend && m.recipient === currentUser.username)
+            );
+
+            const chatContainer = document.getElementById('chat-messages');
+            chatContainer.innerHTML = conversation.map(m => {
+                const isMe = m.sender === currentUser.username;
+                return `
+                    <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'}">
+                        <div class="max-w-[80%] px-3 py-1.5 rounded-xl ${isMe ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-800'}">
+                            <p>${m.text}</p>
+                        </div>
+                        <span class="text-[10px] text-slate-400 mt-0.5">${m.timestamp}</span>
+                    </div>
+                `;
+            }).join('');
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function sendChatMessage() {
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text || !activeChatFriend) return;
+
+            let messages = JSON.parse(localStorage.getItem('memory_messages')) || [];
+            const newMessage = {
+                id: Date.now().toString(),
+                sender: currentUser.username,
+                recipient: activeChatFriend,
+                text: text,
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+            messages.push(newMessage);
+            localStorage.setItem('memory_messages', JSON.stringify(messages));
+
+            input.value = '';
+            renderChatMessages();
+        }
+
+        document.getElementById('search-address').addEventListener('input', function(e) {
+            const query = e.target.value.toLowerCase();
+            const cards = document.querySelectorAll('#memories-grid > div');
+            const locs = currentUser.locations || [];
+            locs.forEach((loc, index) => {
+                const match = loc.title.toLowerCase().includes(query);
+                if (cards[index]) {
+                    cards[index].style.display = match ? 'block' : 'none';
+                }
+            });
+        });
+
+        window.onload = checkAuth;
+    </script>
+</body>
+</html>
